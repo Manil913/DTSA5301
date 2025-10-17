@@ -1,0 +1,190 @@
+---
+title: "NYPD shooting incident"
+author: "Manil Shah"
+date: "2025-10-14"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+# Project Step 1: Start an Rmd Document
+I am going to start off by reading in the data from the csv file
+
+```{r get_data}
+library(tidyverse) #load tidyverse package
+library(lubridate)
+NYPD_data <- read_csv("https://data.cityofnewyork.us/api/views/833y-fsy8/rows.csv?accessType=DOWNLOAD")
+```
+
+# Project Step 2: Tidy and Transform Your Data
+
+Let's first try to understand the data
+
+```{r understand_data}
+NYPD_data
+summary(NYPD_data)
+```
+
+
+There are some columns which are not needed for our analysis, so I am only keeping the ones which are needed.
+
+```{r remove_columns}
+NYPD_data <- NYPD_data %>% select(INCIDENT_KEY,
+                                  OCCUR_DATE,
+                                  OCCUR_TIME,
+                                  BORO,
+                                  STATISTICAL_MURDER_FLAG,
+                                  PERP_AGE_GROUP,
+                                  PERP_SEX,
+                                  PERP_RACE,
+                                  VIC_AGE_GROUP,
+                                  VIC_SEX,
+                                  VIC_RACE,
+                                  Latitude,
+                                  Longitude
+                                  )
+NYPD_data
+```
+
+Now we will preprocess the data by checking and removing duplicate rows and missing values and anomalies.
+By checking the data we can see there are few typos which must have occurred during data entry for the PERP_AGE_GROUP column. We will remove these anomalies.
+
+I handled null and missing data by putting it all in its own category called "Unknown" or "U". This made sure we don't lose so much data but at the same time it won't affect our analysis.  
+
+```{r remove_anomolies}
+NYPD_data = NYPD_data %>%
+  mutate(PERP_AGE_GROUP = na_if(PERP_AGE_GROUP, ""),
+         PERP_AGE_GROUP = na_if(PERP_AGE_GROUP, "(null)"),
+        PERP_AGE_GROUP = na_if(PERP_AGE_GROUP, "(Other)")
+    )
+
+NYPD_data <- subset(NYPD_data, 
+                    PERP_AGE_GROUP != "224" & 
+                    PERP_AGE_GROUP != "940" &
+                    PERP_AGE_GROUP != "1020" &
+                    PERP_AGE_GROUP != "1028" &
+                    PERP_AGE_GROUP != "2021" &
+                    VIC_AGE_GROUP != "1022")
+  
+
+NYPD_data$PERP_AGE_GROUP = recode(NYPD_data$PERP_AGE_GROUP, UNKNOWN = "Unknown")
+NYPD_data$PERP_SEX = recode(NYPD_data$PERP_SEX, U = "U")
+NYPD_data$PERP_RACE = recode(NYPD_data$PERP_RACE, UNKNOWN = "Unknown")
+NYPD_data$VIC_SEX = recode(NYPD_data$VIC_SEX, U = "U")
+NYPD_data$VIC_RACE = recode(NYPD_data$VIC_RACE, UNKNOWN = "Unknown")
+summary(NYPD_data)
+```
+
+Changing the data types to its appropriate data type.
+```{r datatype_variables}
+NYPD_data <- NYPD_data %>% 
+  mutate(INCIDENT_KEY = as.character(INCIDENT_KEY),
+         BORO = as.factor(BORO), 
+         PERP_AGE_GROUP = as.factor(PERP_AGE_GROUP),
+         PERP_SEX = as.factor(PERP_SEX),
+         PERP_RACE = as.factor(PERP_RACE),
+         VIC_AGE_GROUP = as.factor(VIC_AGE_GROUP),
+         VIC_SEX = as.factor(VIC_SEX),
+         VIC_RACE = as.factor(VIC_RACE))
+summary(NYPD_data)
+```
+
+## Project Step 3: Add Visualizations and Analysis
+
+Firstly, We are going to take a look at how the BORO of NYC plays a role in the number of incidents. This information is useful to know which boro is safe to go to and which is not.
+
+```{r pressure}
+g <- ggplot(NYPD_data, aes(x = BORO)) + 
+  geom_bar() + 
+  labs(title = "BORO of NYC",
+       x = "BORO of NYC",
+       y="Number of Incidents")
+g
+```
+
+Out of these Incidents in their respective boro we can take a look at how many were critical and ended up in a murder
+```{r}
+table(NYPD_data$BORO, NYPD_data$STATISTICAL_MURDER_FLAG)
+```
+
+Next, we will take a look at which day of the week had the most number of incidents. This information is useful to know which days are safe to go out and which is not.
+```{r}
+NYPD_data$OCCUR_DAY = mdy(NYPD_data$OCCUR_DATE)
+NYPD_data$OCCUR_DAY = wday(NYPD_data$OCCUR_DAY, label = TRUE)
+NYPD_data$OCCUR_HOUR = hour(hms(as.character(NYPD_data$OCCUR_TIME)))
+
+NYPD_data2 = NYPD_data %>%
+  group_by(OCCUR_DAY) %>%
+  count()
+
+NYPD_data3 = NYPD_data %>%
+  group_by(OCCUR_HOUR) %>%
+  count()
+
+g <- ggplot(NYPD_data2, aes(x = OCCUR_DAY, y = n)) + 
+  geom_col() + 
+  labs(title = "Shootings by Day",
+       x = "Day",
+       y="Number of Incidents")
+g
+```
+
+Next, we will take a look at which time of the day had the most number of incidents. This information is useful to know when is it safe to go out and when is it not.
+```{r}
+g <- ggplot(NYPD_data3, aes(x = OCCUR_HOUR, y = n)) + 
+  geom_line() + 
+  labs(title = "Shootings by Time of the day",
+       x = "Hour",
+       y="Number of Incidents")
+g
+```
+
+There are a large number of attackers and victims in the age group 18-24 and 25-44.
+There are a large number of incidents by black and white Hispanics according to the data. 
+There are more incidents involving males than females.
+Let's see how these correlate which each other.
+
+```{r}
+table(NYPD_data$PERP_AGE_GROUP, NYPD_data$VIC_AGE_GROUP)
+```
+```{r}
+table(NYPD_data$PERP_SEX, NYPD_data$VIC_SEX)
+```
+```{r}
+table(NYPD_data$PERP_RACE, NYPD_data$VIC_RACE)
+```
+Model:
+Building a logistic regression model to predict if the incident is deadly or not.
+We have taken PERP_RACE, PERP_SEX, PERP_AGE_GROUP, OCCUR_HOUR, OCCUR_DAY, Latitude, and Longitude to make the following prediction. 
+
+```{r}
+glm.fit <- glm(STATISTICAL_MURDER_FLAG ~ PERP_RACE + PERP_SEX + PERP_AGE_GROUP + OCCUR_HOUR + OCCUR_DAY + Latitude + Longitude, family = binomial, data = NYPD_data)
+summary(glm.fit)
+```
+
+## Project Step 4: Add Bias Identification
+
+Before looking at the data set and analysis, I assumed the following assumptions:
+
+* Number of incidents would be high after sunset and before sunrise, since it is dark outside.
+* Number of incidents would be high around the holiday season, most specifically Christmas and new years.
+* Number of incidents would be high in Brooklyn as I have family and friends there who are very cautious of robberies and murders.
+* High number of incidents would be done by late teens and young adults. (Around the 18-30 range)
+* High number of incidents would be done by males
+* The victim age group would be similar to the perp age but slightly less (Around 15-25 range)
+* The victim gender would be majorly females.
+
+
+After the analysis, I had the following conclusions:
+
+
+* I was surprised to know that most victims were also male.
+* As predicted, the number of incidents were high during the night time.
+* Most of the incidents that occurred were not fatal. 
+* Most of the perp age group was in the range 25-44
+* Most of the victim age group was also in the range 25-44
+
+Overall, I got to know many things about incidents which occurred in New York City. Human judgement may be wrong at times since there are many external factors which affect our bias, but the best way to make accurate predictions is using proper data. Using this data we can make safer decisions and analyse properly which areas to avoid, or when not to go out, or where and when to be cautious. Further analysis can definitely be done on this data such as creating a heat map on a map of New York City highlighting the locations with the highest chance of incidents. This can be very useful to the people of NYC and can be put to good use. 
